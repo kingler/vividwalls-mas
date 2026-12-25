@@ -8,7 +8,7 @@ Pictorem order per Shopify order.
 
 from . import orders, pictorem
 from .pictorem import Pictorem
-from .shopify import Shopify
+from .shopify import Shopify, ShopifyError
 
 OVER_PRICE = "more than 10% above the expected"
 
@@ -35,16 +35,27 @@ def order_quote(shop: Shopify, pic: Pictorem, order: str) -> dict:
         "cost": quote.get("pictorem_total"),
         "paid": round(sum(ln["paid_each"] * ln["quantity"] for ln in lines), 2) if lines else None,
         "currency": "USD",
+        # Read with the price, so what the owner sees and what the code stands for are one order.
+        "items": [f'{ln["quantity"]} x {ln["artwork"]} ({ln["size"]}, {ln["format"]})' for ln in lines] or None,
         "ship_to": ", ".join(v for v in (addr.get("city"), addr.get("provinceCode")) if v) or None,
         "approval_code": quote.get("approval_code"),
     }
 
 
 def order_place(shop: Shopify, pic: Pictorem, order: str, approval_code: str) -> dict:
-    # Allowed again after a lost answer: Pictorem may have it already.
+    # Allowed again after a lost answer: Pictorem may have it already. Nothing is ordered then;
+    # this only reports what Pictorem holds, and adds the Shopify tag if it never landed.
     held = pictorem.find_order_by_po(pic, orders.purchase_order(order))
     if held:
-        return {"placed": True, "supplier_order_id": str(held.get("orderid")), "problems": []}
+        pid, problems = str(held.get("orderid")), []
+        found, _ = orders._find_order(shop, order)
+        if found and not any(t.lower().startswith("pictorem:") for t in found.get("tags", [])):
+            try:
+                tagged = orders.record_pictorem_submission(shop, found["id"], pid, confirm=True)
+                problems = tagged.get("errors") or []
+            except (ShopifyError, RuntimeError) as e:
+                problems = [f"Pictorem has the order, but Shopify could not be tagged: {e}"]
+        return {"placed": True, "supplier_order_id": pid, "problems": problems}
     done = orders.submit_order(shop, pic, order, confirm=True, accept_quote=True, approval_code=approval_code)
     if done["applied"]:
         return {"placed": True, "supplier_order_id": str(done["pictorem_order_id"]),
@@ -65,6 +76,16 @@ def order_status(pic: Pictorem, order: str) -> dict:
     }
 
 
-def order_ship(shop: Shopify, order_id: str, tracking_number: str, carrier: str = "", tracking_url: str = "") -> dict:
+def order_ship(shop: Shopify, pic: Pictorem, order: str, order_id: str, tracking_number: str, carrier: str = "",
+               tracking_url: str = "") -> dict:
+    """Emails the customer, so only with the tracking number Pictorem itself gives for this order."""
+    if order_status(pic, order).get("tracking_number") != tracking_number:
+        return {"done": False, "problems": ["Pictorem does not show that tracking number for this order."]}
+    found, problems = orders._find_order(shop, order)
+    if not found or found["id"] != order_id:
+        return {"done": False, "problems": problems or ["The order number and ID do not match."]}
+    # Done already, for example when the last answer was lost: the customer is not emailed twice.
+    if found.get("displayFulfillmentStatus") == "FULFILLED":
+        return {"done": True, "problems": []}
     done = orders.mark_fulfilled(shop, order_id, tracking_number, tracking_url, carrier, confirm=True)
     return {"done": done["applied"], "problems": done.get("errors") or ([done["reason"]] if done.get("reason") else [])}

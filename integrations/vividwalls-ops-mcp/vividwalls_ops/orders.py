@@ -29,8 +29,10 @@ ORDER_FIELDS = """
 """
 
 UNFULFILLED_QUERY = """
-query Unfulfilled($q: String!) {
-  orders(first: 50, query: $q, sortKey: CREATED_AT) { nodes {""" + ORDER_FIELDS + """} }
+query Unfulfilled($q: String!, $after: String) {
+  orders(first: 50, after: $after, query: $q, sortKey: CREATED_AT) {
+    pageInfo { hasNextPage endCursor }
+    nodes {""" + ORDER_FIELDS + """} }
 }
 """
 
@@ -101,8 +103,16 @@ def fulfillment_queue(shop: Shopify, now: datetime | None = None) -> list[dict]:
     """Paid, unfulfilled, real orders, oldest first. Over 24 hours old is urgent."""
     now = now or datetime.now(timezone.utc)
     names = test_names(shop)
-    data = shop.run(UNFULFILLED_QUERY, {"q": "financial_status:paid fulfillment_status:unfulfilled"})
-    live = [o for o in data["orders"]["nodes"] if not o.get("cancelledAt") and not is_test_order(o, names)]
+    found, after = [], None
+    while True:
+        page = shop.run(UNFULFILLED_QUERY, {"q": "financial_status:paid fulfillment_status:unfulfilled",
+                                            "after": after})["orders"]
+        found += page["nodes"]
+        info = page.get("pageInfo") or {}
+        if not info.get("hasNextPage") or info.get("endCursor") in (None, after):
+            break
+        after = info["endCursor"]
+    live = [o for o in found if not o.get("cancelledAt") and not is_test_order(o, names)]
     queue = []
     for o in sorted(live, key=_created):
         age = (now - _created(o)).total_seconds() / 3600

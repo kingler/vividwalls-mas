@@ -73,9 +73,9 @@ def order_status(order: str) -> dict:
 
 @mcp.tool()
 @safe
-def order_ship(order_id: str, tracking_number: str, carrier: str = "", tracking_url: str = "") -> dict:
+def order_ship(order: str, order_id: str, tracking_number: str, carrier: str = "", tracking_url: str = "") -> dict:
     """Mark the Shopify order shipped, which emails the customer the tracking number."""
-    return supplier.order_ship(shop(), order_id, tracking_number, carrier, tracking_url)
+    return supplier.order_ship(shop(), pic(), order, order_id, tracking_number, carrier, tracking_url)
 
 
 if __name__ == "__main__":
