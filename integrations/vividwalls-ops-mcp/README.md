@@ -56,6 +56,11 @@ cost check uses the price the customer paid after discounts. Orders over 50 line
 Print-file links must be public https and are checked for a reachable image at quote time; setting one
 kind of print source clears the other.
 
+**MABOS.** `supplier_server.py` is the connection MABOS starts to watch for new orders
+(`orderSuppliers.vividwalls` in its settings). It answers MABOS's order supplier contract with the
+same checks, so MABOS itself knows nothing about Pictorem. Its tools are for MABOS, not for agents:
+`order_place` runs only after the owner presses Allow on that order in the MABOS Inbox.
+
 **Approval code.** The submit preview carries an `approval_code`, a fingerprint of the PO, ship-to,
 lines and total. `confirm=true` must present that code; if the order changed since the owner approved
 the preview, the codes differ and nothing is ordered.
