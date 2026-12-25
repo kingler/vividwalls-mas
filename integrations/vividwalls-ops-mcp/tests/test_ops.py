@@ -67,7 +67,7 @@ def test_fulfillment_queue_marks_urgent_and_skips_tests(monkeypatch):
     assert [o["order"] for o in q] == ["#10", "#11"]
     assert q[0]["urgent"] and not q[1]["urgent"]
     assert q[1]["sent_to_pictorem"] and not q[0]["sent_to_pictorem"]
-    assert ("Unfulfilled", {"q": "financial_status:paid fulfillment_status:unfulfilled"}) in shop.calls
+    assert ("Unfulfilled", {"q": "financial_status:paid fulfillment_status:unfulfilled", "after": None}) in shop.calls
 
 
 @pytest.mark.parametrize("title,size,fmt", [
